@@ -109,13 +109,45 @@ trait InteractsWithProperties
             $properties = $properties[0];
         }
 
-        $keysToReset = array_diff(array_keys($this->all()), $properties);
+        // "form.content.*" means the same thing as "form.content"...
+        $properties = preg_replace('/\.\*$/', '', $properties);
 
-        if($keysToReset === []) {
+        $all = $this->all();
+
+        $keysToReset = array_diff(array_keys($all), $properties);
+
+        if ($keysToReset === []) {
             return;
         }
 
+        $kept = [];
+        foreach ($properties as $property) {
+            $property = (string) $property;
+
+            if (! Utils::containsDots($property)) continue;
+
+            $value = $all;
+
+            foreach (explode('.', $property) as $segment) {
+                if ($value instanceof Form) {
+                    $value = Utils::getPublicProperties($value, fn ($prop) => $prop->isInitialized($value));
+                }
+
+                // Only walk arrays, anything else is reset as a whole...
+                if (! is_array($value) || ! array_key_exists($segment, $value)) continue 2;
+
+                $value = $value[$segment];
+            }
+
+            $kept[$property] = $value;
+        }
+
         $this->reset($keysToReset);
+
+        // Put the excepted nested values back...
+        foreach ($kept as $property => $value) {
+            data_set($this, $property, $value);
+        }
     }
 
     public function pull($properties = null)
